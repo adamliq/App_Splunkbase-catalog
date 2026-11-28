@@ -1,0 +1,28 @@
+{
+  "name": "splunkbase-version-catalog-webapp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "React + @splunk/react-ui source for the Splunkbase Catalog Overview custom view. Build output ships in appserver/static/build/ and is committed there; this directory is not part of the installed Splunk app.",
+  "scripts": {
+    "build": "webpack --mode production",
+    "dev": "webpack --mode development --watch"
+  },
+  "dependencies": {
+    "@splunk/react-ui": "5.18.1",
+    "@splunk/splunk-utils": "4.2.0",
+    "@splunk/themes": "1.13.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "styled-components": "5.3.11"
+  },
+  "devDependencies": {
+    "@babel/core": "7.26.0",
+    "@babel/preset-env": "7.26.0",
+    "@babel/preset-react": "7.26.3",
+    "@splunk/webpack-configs": "7.0.3",
+    "babel-loader": "8.4.1",
+    "webpack": "5.97.1",
+    "webpack-cli": "5.1.4",
+    "webpack-merge": "5.10.0"
+  }
+}
