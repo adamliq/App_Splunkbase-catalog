@@ -5,6 +5,8 @@ const baseConfig = require('@splunk/webpack-configs').default;
 module.exports = merge(baseConfig, {
   entry: {
     overview: './src/overview/index.jsx',
+    installed: './src/installed/index.jsx',
+    troubleshoot: './src/troubleshoot/index.jsx',
   },
   output: {
     path: path.resolve(__dirname, 'dist'),
