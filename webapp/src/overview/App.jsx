@@ -36,6 +36,9 @@ function deriveRow(raw) {
     key: raw._key,
     title: raw.title || '',
     appid: raw.appid || '',
+    appUid: raw.app_uid != null && raw.app_uid !== '' ? Number(raw.app_uid) : '',
+    author: raw.author || '',
+    support: raw.support || '',
     state: isArchived ? 'Archived' : 'Live',
     latestVersion: raw.latest_version || '',
     releaseDate: raw.release_date || '',
@@ -221,8 +224,17 @@ export default function App() {
               <Table.HeadCell sortKey="title" sortDir={sortKey === 'title' ? sortDir : 'none'} onSort={handleSort}>
                 App
               </Table.HeadCell>
+              <Table.HeadCell sortKey="author" sortDir={sortKey === 'author' ? sortDir : 'none'} onSort={handleSort}>
+                Author
+              </Table.HeadCell>
+              <Table.HeadCell sortKey="support" sortDir={sortKey === 'support' ? sortDir : 'none'} onSort={handleSort}>
+                Support
+              </Table.HeadCell>
               <Table.HeadCell sortKey="appid" sortDir={sortKey === 'appid' ? sortDir : 'none'} onSort={handleSort}>
                 Splunkbase id
+              </Table.HeadCell>
+              <Table.HeadCell sortKey="appUid" sortDir={sortKey === 'appUid' ? sortDir : 'none'} onSort={handleSort}>
+                Splunkbase app_uid
               </Table.HeadCell>
               <Table.HeadCell sortKey="state" sortDir={sortKey === 'state' ? sortDir : 'none'} onSort={handleSort}>
                 Status
@@ -265,7 +277,10 @@ export default function App() {
                   <Table.Cell>
                     <span style={{ color: '#006297' }}>{r.title}</span>
                   </Table.Cell>
+                  <Table.Cell>{r.author}</Table.Cell>
+                  <Table.Cell>{r.support}</Table.Cell>
                   <Table.Cell>{r.appid}</Table.Cell>
+                  <Table.Cell>{r.appUid}</Table.Cell>
                   <Table.Cell>
                     <Badge $bg={r.state === 'Archived' ? BADGE_AMBER : BADGE_GREEN}>{r.state}</Badge>
                   </Table.Cell>
