@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import styled from 'styled-components';
 import Card from '@splunk/react-ui/Card';
 import Heading from '@splunk/react-ui/Heading';
 import Text from '@splunk/react-ui/Text';
@@ -8,80 +7,23 @@ import Table from '@splunk/react-ui/Table';
 import Message from '@splunk/react-ui/Message';
 import Button from '@splunk/react-ui/Button';
 import P from '@splunk/react-ui/Paragraph';
-import { createRESTURL, createURL } from '@splunk/splunk-utils/url';
-import { getDefaultFetchInit, handleResponse, handleError } from '@splunk/splunk-utils/fetch';
-import { app as currentApp } from '@splunk/splunk-utils/config';
-
-const Tile = styled(Card)`
-  flex: 1;
-  min-width: 220px;
-`;
-
-const TileValue = styled.div`
-  font-size: 40px;
-  font-weight: 600;
-  padding: 8px 16px 16px;
-  color: ${(props) => (props.$bg ? '#ffffff' : 'inherit')};
-`;
-
-const TileBody = styled.div`
-  background: ${(props) => props.$bg || 'transparent'};
-  border-radius: 4px;
-`;
-
-const Badge = styled.span`
-  display: inline-block;
-  padding: 2px 10px;
-  border-radius: 3px;
-  background: ${(props) => props.$bg};
-`;
-
-const FiltersRow = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  margin-bottom: 16px;
-  align-items: flex-end;
-`;
-
-const FilterField = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-
-  label {
-    font-size: 12px;
-    color: #6e7676;
-  }
-`;
-
-const TilesRow = styled.div`
-  display: flex;
-  gap: 16px;
-  margin-bottom: 24px;
-  flex-wrap: wrap;
-`;
-
-const AMBER = '#8a5a00';
-const GREEN = '#53a051';
-const RED = '#dc4e41';
-const BADGE_GREEN = '#E6F4E6';
-const BADGE_AMBER = '#FCEEDC';
-
-function truthy(value) {
-  const v = String(value == null ? '' : value).trim().toLowerCase();
-  return v === 'true' || v === '1' || v === 'yes';
-}
-
-function formatEpoch(seconds) {
-  if (!seconds && seconds !== 0) return 'never';
-  const d = new Date(Number(seconds) * 1000);
-  if (Number.isNaN(d.getTime())) return 'never';
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(
-    d.getMinutes()
-  )}`;
-}
+import { createURL } from '@splunk/splunk-utils/url';
+import { fetchCatalogue, APP_NAME } from '../shared/api';
+import { truthy, formatEpoch, compare } from '../shared/util';
+import {
+  Tile,
+  TileValue,
+  TileBody,
+  Badge,
+  FiltersRow,
+  FilterField,
+  TilesRow,
+  AMBER,
+  GREEN,
+  RED,
+  BADGE_GREEN,
+  BADGE_AMBER,
+} from '../shared/styled';
 
 function deriveRow(raw) {
   const isArchived =
@@ -106,15 +48,6 @@ function deriveRow(raw) {
   };
 }
 
-function compare(a, b, key, dir) {
-  const mult = dir === 'desc' ? -1 : 1;
-  const av = a[key];
-  const bv = b[key];
-  if (av < bv) return -1 * mult;
-  if (av > bv) return 1 * mult;
-  return 0;
-}
-
 export default function App() {
   const [rows, setRows] = useState(null);
   const [loadError, setLoadError] = useState(null);
@@ -126,16 +59,9 @@ export default function App() {
   const [sortDir, setSortDir] = useState('asc');
 
   useEffect(() => {
-    const url = createRESTURL(
-      'storage/collections/data/splunkbase_catalog',
-      { app: currentApp || 'splunkbase_version_catalog', owner: 'nobody' },
-      {}
-    );
-    fetch(url, getDefaultFetchInit())
-      .then(handleResponse(200))
+    fetchCatalogue()
       .then((data) => setRows((data || []).map(deriveRow)))
-      .catch((err) => {
-        handleError('Failed to load the Splunkbase catalogue.')(err).catch(() => {});
+      .catch(() => {
         setLoadError('Failed to load the Splunkbase catalogue. The modular input may not be configured yet.');
         setRows([]);
       });
@@ -209,7 +135,7 @@ export default function App() {
           <Button
             appearance="primary"
             label="Open data input configuration"
-            to={createURL(`manager/${currentApp || 'splunkbase_version_catalog'}/data/inputs/splunkbase_catalog`)}
+            to={createURL(`manager/${APP_NAME}/data/inputs/splunkbase_catalog`)}
             openInNewContext
           />
         </Message>
