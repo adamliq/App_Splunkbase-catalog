@@ -7,7 +7,7 @@ import Button from '@splunk/react-ui/Button';
 import P from '@splunk/react-ui/Paragraph';
 import { createURL } from '@splunk/splunk-utils/url';
 import { fetchCatalogue, fetchInputStanzas, APP_NAME } from '../shared/api';
-import { formatEpoch, compare } from '../shared/util';
+import { truthy, formatEpoch, compare } from '../shared/util';
 import { Tile, TileValue } from '../shared/styled';
 
 function buildStanzaRows(entries) {
@@ -18,9 +18,9 @@ function buildStanzaRows(entries) {
       stanza: entry.name,
       runAt: c.run_at || '03:15',
       appIds: c.app_ids || '',
-      fetchAll: String(c.fetch_all) === 'true' ? 'Yes' : 'No',
+      fetchAll: truthy(c.fetch_all) ? 'Yes' : 'No',
       maxApps: c.max_apps != null ? String(c.max_apps) : '',
-      disabled: String(c.disabled) === 'true' ? 'Yes' : 'No',
+      disabled: truthy(c.disabled) ? 'Yes' : 'No',
     };
   });
 }
