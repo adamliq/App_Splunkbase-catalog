@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Card from '@splunk/react-ui/Card';
 import Heading from '@splunk/react-ui/Heading';
 import Table from '@splunk/react-ui/Table';
@@ -6,9 +6,27 @@ import Message from '@splunk/react-ui/Message';
 import Button from '@splunk/react-ui/Button';
 import P from '@splunk/react-ui/Paragraph';
 import { createURL } from '@splunk/splunk-utils/url';
-import { fetchCatalogue, fetchInputStanzas, APP_NAME } from '../shared/api';
+import { fetchCatalogue, fetchInputStanzas, importCatalogueRecords, APP_NAME } from '../shared/api';
 import { truthy, formatEpoch, compare } from '../shared/util';
 import { Tile, TileValue } from '../shared/styled';
+
+function describeError(err) {
+  if (err instanceof Response) return `HTTP ${err.status} ${err.statusText}`.trim();
+  if (err && err.message) return err.message;
+  return String(err);
+}
+
+function downloadJSON(filename, data) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
 
 function buildStanzaRows(entries) {
   return entries.map((entry) => {
@@ -31,6 +49,9 @@ export default function App() {
   const [loadError, setLoadError] = useState(null);
   const [sortKey, setSortKey] = useState('stanza');
   const [sortDir, setSortDir] = useState('asc');
+  const [importStatus, setImportStatus] = useState(null); // null | 'success' | 'error'
+  const [importMessage, setImportMessage] = useState('');
+  const fileInputRef = useRef(null);
 
   useEffect(() => {
     Promise.all([fetchInputStanzas(), fetchCatalogue()])
@@ -44,6 +65,60 @@ export default function App() {
         setCatalogueDocs([]);
       });
   }, []);
+
+  const handleExport = () => {
+    const today = new Date().toISOString().slice(0, 10);
+    downloadJSON(`splunkbase_catalog_export_${today}.json`, catalogueDocs || []);
+  };
+
+  const handleImportClick = () => {
+    if (fileInputRef.current) fileInputRef.current.click();
+  };
+
+  const handleFileChange = async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = ''; // allow re-selecting the same file next time
+    if (!file) return;
+
+    let records;
+    try {
+      const text = await file.text();
+      records = JSON.parse(text);
+      if (!Array.isArray(records)) throw new Error('Expected a JSON array of catalogue records.');
+    } catch (err) {
+      setImportStatus('error');
+      setImportMessage(`Could not read "${file.name}": ${err.message}`);
+      return;
+    }
+
+    const missingKey = records.find((r) => !r || typeof r._key !== 'string');
+    if (missingKey) {
+      setImportStatus('error');
+      setImportMessage('Every record must have a string "_key" field (the Splunkbase numeric app id).');
+      return;
+    }
+
+    if (
+      // eslint-disable-next-line no-alert
+      !window.confirm(
+        `Import ${records.length} record(s) from "${file.name}"? Records are upserted by _key - matching ` +
+          'apps already in the catalogue are overwritten, and apps not in this file are left untouched.'
+      )
+    ) {
+      return;
+    }
+
+    try {
+      const saved = await importCatalogueRecords(records);
+      const docs = await fetchCatalogue();
+      setCatalogueDocs(docs || []);
+      setImportStatus('success');
+      setImportMessage(`Imported ${saved} record(s) from "${file.name}".`);
+    } catch (err) {
+      setImportStatus('error');
+      setImportMessage(`Import failed: ${describeError(err)}`);
+    }
+  };
 
   const stanzaRows = useMemo(() => {
     if (!stanzaEntries) return [];
@@ -159,6 +234,33 @@ export default function App() {
           <TileValue style={{ fontSize: 22 }}>{freshnessSummary}</TileValue>
         </Card.Body>
       </Tile>
+
+      <Heading level={3} style={{ marginTop: 24 }}>
+        Export / import catalogue
+      </Heading>
+      <P>
+        Export downloads the current <code>{appsCount}</code>-app catalogue as a JSON file - useful as a backup,
+        or to copy a catalogue between search heads. Import reads a JSON file in that same format and upserts its
+        records by <code>_key</code>: apps already in the catalogue are overwritten, apps not in the file are left
+        as they are, and nothing is deleted. The next scheduled run of the modular input will overwrite imported
+        data for any app it's configured to track.
+      </P>
+      {importStatus && (
+        <Message appearance="fill" type={importStatus === 'error' ? 'error' : 'success'}>
+          {importMessage}
+        </Message>
+      )}
+      <P>
+        <Button label="Export catalogue (.json)" onClick={handleExport} disabled={appsCount === 0} />{' '}
+        <Button label="Import catalogue (.json)" onClick={handleImportClick} />
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="application/json,.json"
+          style={{ display: 'none' }}
+          onChange={handleFileChange}
+        />
+      </P>
     </div>
   );
 }
