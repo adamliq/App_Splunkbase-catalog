@@ -174,6 +174,15 @@ with urllib.request.urlopen(req) as resp:  # nosec - add cert verification for p
         fields are left blank on future refreshes rather than breaking the rest of the catalogue -
         don&apos;t rely on them being populated for every app.
       </Paragraph>
+
+      <Heading level={3} style={{ marginTop: 24 }}>
+        Other collections in this app
+      </Heading>
+      <Paragraph>
+        <code>splunkbase_catalog_settings</code> holds a single document (the Setup &amp; Troubleshoot page&apos;s
+        Online/Offline instance mode) and isn&apos;t meant to be queried externally - it&apos;s internal UI
+        state, not catalogue data.
+      </Paragraph>
     </div>
   );
 }

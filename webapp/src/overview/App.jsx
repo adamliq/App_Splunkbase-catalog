@@ -8,7 +8,7 @@ import Message from '@splunk/react-ui/Message';
 import Button from '@splunk/react-ui/Button';
 import P from '@splunk/react-ui/Paragraph';
 import { createURL } from '@splunk/splunk-utils/url';
-import { fetchCatalogue, APP_NAME } from '../shared/api';
+import { fetchCatalogue, fetchMode, APP_NAME } from '../shared/api';
 import { truthy, formatEpoch, compare } from '../shared/util';
 import {
   Tile,
@@ -23,6 +23,7 @@ import {
   RED,
   BADGE_GREEN,
   BADGE_AMBER,
+  BADGE_BLUE,
 } from '../shared/styled';
 
 function deriveRow(raw) {
@@ -60,6 +61,7 @@ export default function App() {
   const [versionFilter, setVersionFilter] = useState('*');
   const [sortKey, setSortKey] = useState('title');
   const [sortDir, setSortDir] = useState('asc');
+  const [mode, setMode] = useState('online');
 
   useEffect(() => {
     fetchCatalogue()
@@ -68,6 +70,9 @@ export default function App() {
         setLoadError('Failed to load the Splunkbase catalogue. The modular input may not be configured yet.');
         setRows([]);
       });
+    fetchMode()
+      .then(setMode)
+      .catch(() => {});
   }, []);
 
   const allVersions = useMemo(() => {
@@ -122,6 +127,11 @@ export default function App() {
 
   return (
     <div>
+      {mode === 'offline' && (
+        <P>
+          <Badge $bg={BADGE_BLUE}>Offline instance</Badge>
+        </P>
+      )}
       {loadError && (
         <Message appearance="fill" type="error">
           {loadError}
