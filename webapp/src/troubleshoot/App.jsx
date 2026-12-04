@@ -4,11 +4,19 @@ import Heading from '@splunk/react-ui/Heading';
 import Table from '@splunk/react-ui/Table';
 import Message from '@splunk/react-ui/Message';
 import Button from '@splunk/react-ui/Button';
+import Select from '@splunk/react-ui/Select';
 import P from '@splunk/react-ui/Paragraph';
 import { createURL } from '@splunk/splunk-utils/url';
-import { fetchCatalogue, fetchInputStanzas, importCatalogueRecords, APP_NAME } from '../shared/api';
+import {
+  fetchCatalogue,
+  fetchInputStanzas,
+  importCatalogueRecords,
+  fetchMode,
+  saveMode,
+  APP_NAME,
+} from '../shared/api';
 import { truthy, formatEpoch, compare } from '../shared/util';
-import { Tile, TileValue } from '../shared/styled';
+import { Tile, TileValue, FilterField } from '../shared/styled';
 
 function describeError(err) {
   if (err instanceof Response) return `HTTP ${err.status} ${err.statusText}`.trim();
@@ -51,20 +59,33 @@ export default function App() {
   const [sortDir, setSortDir] = useState('asc');
   const [importStatus, setImportStatus] = useState(null); // null | 'success' | 'error'
   const [importMessage, setImportMessage] = useState('');
+  const [mode, setMode] = useState(null); // null (loading) | 'online' | 'offline'
   const fileInputRef = useRef(null);
 
   useEffect(() => {
-    Promise.all([fetchInputStanzas(), fetchCatalogue()])
-      .then(([entries, docs]) => {
+    Promise.all([fetchInputStanzas(), fetchCatalogue(), fetchMode()])
+      .then(([entries, docs, instanceMode]) => {
         setStanzaEntries(entries);
         setCatalogueDocs(docs || []);
+        setMode(instanceMode);
       })
       .catch(() => {
         setLoadError('Failed to load the input configuration or the Splunkbase catalogue.');
         setStanzaEntries([]);
         setCatalogueDocs([]);
+        setMode('online');
       });
   }, []);
+
+  const handleModeChange = (e, { value }) => {
+    const previous = mode;
+    setMode(value); // optimistic; revert below on failure
+    saveMode(value).catch(() => {
+      setMode(previous);
+      setImportStatus('error');
+      setImportMessage('Could not save the instance mode. Check that you have permission to write to this app.');
+    });
+  };
 
   const handleExport = () => {
     const today = new Date().toISOString().slice(0, 10);
@@ -140,7 +161,7 @@ export default function App() {
     }
   };
 
-  if (stanzaEntries === null || catalogueDocs === null) {
+  if (stanzaEntries === null || catalogueDocs === null || mode === null) {
     return <P>Loading configuration...</P>;
   }
 
@@ -159,25 +180,53 @@ export default function App() {
         </Message>
       )}
 
-      <Heading level={3}>Configure the input</Heading>
+      <Heading level={3}>Instance mode</Heading>
       <P>
-        The <code>splunkbase_catalog</code> modular input ships disabled with no <code>app_ids</code> set. Set{' '}
-        <code>app_ids</code> (or enable &quot;Fetch all&quot;), set <code>run_at</code> to a fixed 24-hour time
-        (default <code>03:15</code>), and enable it:
+        Set this to <strong>Offline</strong> for a search head that can&apos;t reach Splunkbase directly (an
+        air-gapped environment, for example). This only changes the guidance this page shows below - it doesn&apos;t
+        touch the modular input itself, which you can still enable if you want.
       </P>
-      <P>
-        <Button
-          appearance="primary"
-          label="Open data input configuration"
-          to={createURL(`manager/${APP_NAME}/data/inputs/splunkbase_catalog`)}
-          openInNewContext
-        />
-      </P>
-      <P>
-        The input is a single persistent process: enabling it does not collect immediately, it collects at the
-        next <code>run_at</code>. To test sooner, temporarily set <code>run_at</code> to a couple of minutes from
-        now.
-      </P>
+      <FilterField>
+        <label htmlFor="ts-mode">Instance mode</label>
+        <Select inputId="ts-mode" value={mode} onChange={handleModeChange}>
+          <Select.Option label="Online - fetches from Splunkbase" value="online" />
+          <Select.Option label="Offline - imports a catalogue from an online instance" value="offline" />
+        </Select>
+      </FilterField>
+
+      <Heading level={3} style={{ marginTop: 24 }}>
+        Configure the input
+      </Heading>
+      {mode === 'offline' ? (
+        <P>
+          This instance is set to <strong>Offline</strong>. It won&apos;t be able to reach{' '}
+          <code>splunkbase.splunk.com</code> directly, so enabling the <code>splunkbase_catalog</code> modular
+          input here won&apos;t collect anything. Instead, periodically export the catalogue from an{' '}
+          <strong>Online</strong> instance (Export / import catalogue, below) and import that file here to keep
+          this instance&apos;s catalogue up to date.
+        </P>
+      ) : (
+        <>
+          <P>
+            The <code>splunkbase_catalog</code> modular input ships disabled with no <code>app_ids</code> set. Set{' '}
+            <code>app_ids</code> (or enable &quot;Fetch all&quot;), set <code>run_at</code> to a fixed 24-hour time
+            (default <code>03:15</code>), and enable it:
+          </P>
+          <P>
+            <Button
+              appearance="primary"
+              label="Open data input configuration"
+              to={createURL(`manager/${APP_NAME}/data/inputs/splunkbase_catalog`)}
+              openInNewContext
+            />
+          </P>
+          <P>
+            The input is a single persistent process: enabling it does not collect immediately, it collects at
+            the next <code>run_at</code>. To test sooner, temporarily set <code>run_at</code> to a couple of
+            minutes from now.
+          </P>
+        </>
+      )}
 
       <Heading level={3} style={{ marginTop: 24 }}>
         Configured input profiles

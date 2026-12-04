@@ -5,6 +5,8 @@ import { app as currentApp } from '@splunk/splunk-utils/config';
 export const APP_NAME = currentApp || 'splunkbase_version_catalog';
 
 const KV_BATCH = 500; // matches the modular input's own batch_save chunk size
+const SETTINGS_COLLECTION = 'splunkbase_catalog_settings';
+const SETTINGS_KEY = 'settings';
 
 function withQuery(url, params) {
   const qs = new URLSearchParams(params).toString();
@@ -35,6 +37,34 @@ export async function importCatalogueRecords(records) {
     saved += chunk.length;
   }
   return saved;
+}
+
+export function fetchMode() {
+  const url = createRESTURL(
+    `storage/collections/data/${SETTINGS_COLLECTION}`,
+    { app: APP_NAME, owner: 'nobody' },
+    {}
+  );
+  return fetch(url, getDefaultFetchInit())
+    .then(handleResponse(200))
+    .then((docs) => {
+      const doc = (docs || []).find((d) => d._key === SETTINGS_KEY);
+      return doc && doc.mode === 'offline' ? 'offline' : 'online';
+    });
+}
+
+export function saveMode(mode) {
+  const url = createRESTURL(
+    `storage/collections/data/${SETTINGS_COLLECTION}/batch_save`,
+    { app: APP_NAME, owner: 'nobody' },
+    {}
+  );
+  const init = createFetchInit({
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify([{ _key: SETTINGS_KEY, mode }]),
+  });
+  return fetch(url, init).then(handleResponse(200));
 }
 
 export function fetchInstalledApps() {

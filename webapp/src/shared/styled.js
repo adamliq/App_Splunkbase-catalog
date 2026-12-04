@@ -56,3 +56,4 @@ export const GREEN = '#53a051';
 export const RED = '#dc4e41';
 export const BADGE_GREEN = '#E6F4E6';
 export const BADGE_AMBER = '#FCEEDC';
+export const BADGE_BLUE = '#E3EEFB';
