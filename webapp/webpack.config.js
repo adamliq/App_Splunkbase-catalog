@@ -8,6 +8,7 @@ module.exports = merge(baseConfig, {
     installed: './src/installed/index.jsx',
     troubleshoot: './src/troubleshoot/index.jsx',
     kvstore_help: './src/kvstore_help/index.jsx',
+    help: './src/help/index.jsx',
   },
   output: {
     path: path.resolve(__dirname, 'dist'),
