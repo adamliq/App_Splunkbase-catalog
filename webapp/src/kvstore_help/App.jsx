@@ -30,6 +30,7 @@ const FIELDS = [
   ['filename', 'string', 'Latest release package filename.'],
   ['app_url', 'string', "The app's Splunkbase page URL."],
   ['last_checked', 'time', 'Epoch seconds this record was last refreshed by the modular input.'],
+  ['source_instance', 'string', 'Only on imported records: the Splunk server name of the instance the record was exported from (the instance that collected it, if it has passed through several). Absent on records this instance collected itself.'],
 ];
 
 export default function App() {

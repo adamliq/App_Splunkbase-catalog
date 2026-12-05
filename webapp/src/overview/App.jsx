@@ -10,6 +10,7 @@ import P from '@splunk/react-ui/Paragraph';
 import { createURL } from '@splunk/splunk-utils/url';
 import { fetchCatalogue, fetchMode, APP_NAME } from '../shared/api';
 import { truthy, formatEpoch, compare } from '../shared/util';
+import { sourceInstances } from '../shared/catalogueFile';
 import {
   Tile,
   TileValue,
@@ -62,10 +63,14 @@ export default function App() {
   const [sortKey, setSortKey] = useState('title');
   const [sortDir, setSortDir] = useState('asc');
   const [mode, setMode] = useState('online');
+  const [sources, setSources] = useState([]);
 
   useEffect(() => {
     fetchCatalogue()
-      .then((data) => setRows((data || []).map(deriveRow)))
+      .then((data) => {
+        setRows((data || []).map(deriveRow));
+        setSources(sourceInstances(data));
+      })
       .catch(() => {
         setLoadError('Failed to load the Splunkbase catalogue. The modular input may not be configured yet.');
         setRows([]);
@@ -130,6 +135,12 @@ export default function App() {
       {mode === 'offline' && (
         <P>
           <Badge $bg={BADGE_BLUE}>Offline instance</Badge>
+          {sources.length > 0 && (
+            <>
+              {' '}
+              Catalogue imported from <strong>{sources.join(', ')}</strong>
+            </>
+          )}
         </P>
       )}
       {loadError && (

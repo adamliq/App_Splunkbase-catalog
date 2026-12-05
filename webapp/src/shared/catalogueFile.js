@@ -6,10 +6,27 @@ function byNumericKey(a, b) {
 }
 
 // KV Store adds _user to every document; it's per-instance bookkeeping, not catalogue data.
-export function toExportRecords(docs) {
+// source_instance names the instance the record came from; a record that already has one
+// (it was itself imported) keeps it, so re-exporting doesn't hide where the data was collected.
+export function toExportRecords(docs, serverName) {
   return (docs || [])
-    .map(({ _key, _user, ...rest }) => ({ _key, ...rest }))
+    .map(({ _key, _user, ...rest }) => {
+      const rec = { _key, ...rest };
+      if (!rec.source_instance && serverName) rec.source_instance = serverName;
+      return rec;
+    })
     .sort(byNumericKey);
+}
+
+// Distinct source_instance values, most records first, e.g. ["sh-online-01"].
+export function sourceInstances(records) {
+  const counts = new Map();
+  (records || []).forEach((r) => {
+    if (r && r.source_instance) counts.set(r.source_instance, (counts.get(r.source_instance) || 0) + 1);
+  });
+  return Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([name]) => name);
 }
 
 // One record per line: readable and diff-friendly, without pretty-printing's indentation overhead.

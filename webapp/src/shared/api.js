@@ -81,6 +81,14 @@ export function fetchCanWrite(collection) {
     .catch(() => true);
 }
 
+// This instance's Splunk server name (Settings > Server settings > General settings).
+export function fetchServerName() {
+  const url = withQuery(createRESTURL('server/info', {}, {}), { output_mode: 'json' });
+  return fetch(url, getDefaultFetchInit())
+    .then(handleResponse(200))
+    .then((data) => (data && data.entry && data.entry[0] && data.entry[0].content.serverName) || '');
+}
+
 export function fetchMode() {
   const url = createRESTURL(
     `storage/collections/data/${SETTINGS_COLLECTION}`,

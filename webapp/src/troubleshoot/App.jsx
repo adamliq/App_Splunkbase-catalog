@@ -15,11 +15,18 @@ import {
   saveMode,
   describeError,
   fetchCanWrite,
+  fetchServerName,
   CATALOGUE_COLLECTION,
   SETTINGS_COLLECTION,
   APP_NAME,
 } from '../shared/api';
-import { toExportRecords, serializeRecords, parseCatalogueFile, MAX_IMPORT_BYTES } from '../shared/catalogueFile';
+import {
+  toExportRecords,
+  serializeRecords,
+  parseCatalogueFile,
+  sourceInstances,
+  MAX_IMPORT_BYTES,
+} from '../shared/catalogueFile';
 import { truthy, formatEpoch, compare } from '../shared/util';
 import { Tile, TileValue, FilterField } from '../shared/styled';
 
@@ -96,7 +103,10 @@ export default function App() {
     setBusy(true);
     setTransfer({ type: 'info', text: 'Exporting...' });
     try {
-      const docs = (await fetchCatalogue()) || [];
+      const [docs, serverName] = await Promise.all([
+        fetchCatalogue().then((d) => d || []),
+        fetchServerName().catch(() => ''),
+      ]);
       setCatalogueDocs(docs);
       if (docs.length === 0) {
         setTransfer({ type: 'warning', text: 'The catalogue is empty, so there is nothing to export.' });
@@ -105,8 +115,14 @@ export default function App() {
       const d = new Date();
       const pad = (n) => String(n).padStart(2, '0');
       const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`;
-      downloadText(`splunkbase_catalog_export_${stamp}.json`, serializeRecords(toExportRecords(docs)));
-      setTransfer({ type: 'success', text: `Exported ${docs.length} record(s).` });
+      downloadText(
+        `splunkbase_catalog_export_${stamp}.json`,
+        serializeRecords(toExportRecords(docs, serverName))
+      );
+      setTransfer({
+        type: 'success',
+        text: `Exported ${docs.length} record(s)${serverName ? ` from ${serverName}` : ''}.`,
+      });
     } catch (err) {
       setTransfer({ type: 'error', text: `Export failed: ${await describeError(err)}` });
     } finally {
@@ -140,11 +156,13 @@ export default function App() {
     }
     const { records, duplicates } = parsed;
     const dupNote = duplicates ? ` (${duplicates} duplicate _key entries in the file are merged; the last one wins)` : '';
+    const sources = sourceInstances(records);
+    const fromNote = sources.length ? ` (exported from ${sources.join(', ')})` : '';
 
     if (
       // eslint-disable-next-line no-alert
       !window.confirm(
-        `Import ${records.length} record(s) from "${file.name}"${dupNote}? Records are upserted by _key - ` +
+        `Import ${records.length} record(s) from "${file.name}"${fromNote}${dupNote}? Records are upserted by _key - ` +
           'matching apps already in the catalogue are overwritten, and apps not in this file are left untouched.'
       )
     ) {
@@ -168,7 +186,7 @@ export default function App() {
       return;
     }
 
-    const done = `Imported ${records.length} record(s) from "${file.name}"${dupNote}.`;
+    const done = `Imported ${records.length} record(s) from "${file.name}"${fromNote}${dupNote}.`;
     try {
       setCatalogueDocs((await fetchCatalogue()) || []);
       setTransfer({ type: 'success', text: done });
@@ -208,7 +226,10 @@ export default function App() {
     (max, r) => (r.last_checked && (!max || Number(r.last_checked) > Number(max)) ? r.last_checked : max),
     null
   );
-  const freshnessSummary = `${appsCount} apps, last refreshed ${formatEpoch(lastRefreshed)}`;
+  const catalogueSources = sourceInstances(catalogueDocs);
+  const freshnessSummary =
+    `${appsCount} apps, last refreshed ${formatEpoch(lastRefreshed)}` +
+    (catalogueSources.length ? `, from ${catalogueSources.join(', ')}` : '');
 
   return (
     <div>
