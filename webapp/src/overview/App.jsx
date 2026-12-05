@@ -10,6 +10,7 @@ import P from '@splunk/react-ui/Paragraph';
 import { createURL } from '@splunk/splunk-utils/url';
 import { fetchCatalogue, fetchMode, APP_NAME } from '../shared/api';
 import { truthy, formatEpoch, compare } from '../shared/util';
+import { sourceInstances } from '../shared/catalogueFile';
 import {
   Tile,
   TileValue,
@@ -62,10 +63,14 @@ export default function App() {
   const [sortKey, setSortKey] = useState('title');
   const [sortDir, setSortDir] = useState('asc');
   const [mode, setMode] = useState('online');
+  const [sources, setSources] = useState([]);
 
   useEffect(() => {
     fetchCatalogue()
-      .then((data) => setRows((data || []).map(deriveRow)))
+      .then((data) => {
+        setRows((data || []).map(deriveRow));
+        setSources(sourceInstances(data));
+      })
       .catch(() => {
         setLoadError('Failed to load the Splunkbase catalogue. The modular input may not be configured yet.');
         setRows([]);
@@ -91,7 +96,7 @@ export default function App() {
       if (cloudFilter !== '*' && r.cloud !== cloudFilter) return false;
       if (versionFilter !== '*' && !r.versionList.includes(versionFilter)) return false;
       if (searchNeedle) {
-        const haystack = `${r.title} ${r.appid}`.toLowerCase();
+        const haystack = `${r.title} ${r.appid} ${r.appUid}`.toLowerCase();
         if (!haystack.includes(searchNeedle)) return false;
       }
       return true;
@@ -130,6 +135,12 @@ export default function App() {
       {mode === 'offline' && (
         <P>
           <Badge $bg={BADGE_BLUE}>Offline instance</Badge>
+          {sources.length > 0 && (
+            <>
+              {' '}
+              Catalogue imported from <strong>{sources.join(', ')}</strong>
+            </>
+          )}
         </P>
       )}
       {loadError && (
@@ -138,7 +149,20 @@ export default function App() {
         </Message>
       )}
 
-      {totalCount === 0 && !loadError ? (
+      {totalCount === 0 && !loadError && mode === 'offline' ? (
+        <Message appearance="fill" type="info">
+          <P>
+            The catalogue is empty. This instance is set to <strong>Offline</strong>, so it gets its catalogue by
+            importing a file exported from an Online instance: use <strong>Import catalogue</strong> on the{' '}
+            <strong>Setup &amp; Troubleshoot</strong> page.
+          </P>
+          <Button
+            appearance="primary"
+            label="Go to Setup & Troubleshoot"
+            to={createURL(`app/${APP_NAME}/splunkbase_catalog_troubleshoot`)}
+          />
+        </Message>
+      ) : totalCount === 0 && !loadError ? (
         <Message appearance="fill" type="info">
           <P>
             The catalogue is empty because the <code>splunkbase_catalog</code> modular input isn&apos;t
@@ -156,7 +180,7 @@ export default function App() {
         <>
           <FiltersRow>
             <FilterField>
-              <label htmlFor="ov-search">Search (app name or Splunkbase id)</label>
+              <label htmlFor="ov-search">Search (app name, Splunkbase id or app_uid)</label>
               <Text
                 inputId="ov-search"
                 value={search === '*' ? '' : search}

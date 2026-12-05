@@ -91,7 +91,9 @@ const FAQS = [
       <>
         Use the Export button on <strong>Setup &amp; Troubleshoot</strong> to download the catalogue as a JSON
         file, then use the Import button on the other search head to load it. Import upserts by app id - it
-        never deletes anything already in the destination catalogue. Exporting only needs read access; importing
+        never deletes anything already in the destination catalogue. Each exported record carries the exporting
+        instance&apos;s server name, which the destination shows on its Overview and Setup &amp; Troubleshoot pages
+        so you can tell where its catalogue came from. Exporting only needs read access; importing
         needs write access to the catalogue collection (admin and sc_admin by default).
       </>
     ),

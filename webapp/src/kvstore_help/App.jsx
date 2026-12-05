@@ -30,6 +30,7 @@ const FIELDS = [
   ['filename', 'string', 'Latest release package filename.'],
   ['app_url', 'string', "The app's Splunkbase page URL."],
   ['last_checked', 'time', 'Epoch seconds this record was last refreshed by the modular input.'],
+  ['source_instance', 'string', 'Only on imported records: the Splunk server name of the instance the record was exported from (the instance that collected it, if it has passed through several). Absent on records this instance collected itself.'],
 ];
 
 export default function App() {
@@ -138,15 +139,19 @@ export default function App() {
         instance): <code>query</code> takes a MongoDB-style filter, <code>fields</code> a
         comma-separated projection, and <code>sort</code> a <code>field:1</code> (ascending) or{' '}
         <code>field:-1</code> (descending) pair - a bare <code>sort=field</code> is accepted too but
-        always sorts ascending, so prefer the explicit form.
+        always sorts ascending, so prefer the explicit form. Sorting compares values as stored, so
+        version strings sort as text (<code>10.3.4</code> comes before <code>9.4.0</code>); the example
+        sorts on <code>release_date</code>, whose ISO timestamps do sort correctly, to list the most
+        recently released apps first.
       </Paragraph>
       <SimpleCode containerAppearance="section" lineWrap>
-        {`curl -k -u admin:changeme -G \\\n  "https://<host>:8089/servicesNS/nobody/${APP_NAME}/storage/collections/data/${COLLECTION}" \\\n  --data-urlencode 'query={"cloud_compatible": true}' \\\n  --data-urlencode 'fields=title,appid,latest_version' \\\n  --data-urlencode 'sort=latest_version:-1' \\\n  --data-urlencode 'limit=10'`}
+        {`curl -k -u admin:changeme -G \\\n  "https://<host>:8089/servicesNS/nobody/${APP_NAME}/storage/collections/data/${COLLECTION}" \\\n  --data-urlencode 'query={"cloud_compatible": true}' \\\n  --data-urlencode 'fields=title,appid,latest_version,release_date' \\\n  --data-urlencode 'sort=release_date:-1' \\\n  --data-urlencode 'limit=10'`}
       </SimpleCode>
 
       <Paragraph style={{ marginTop: 16 }}>The same request from Python, using only the standard library:</Paragraph>
       <SimpleCode containerAppearance="section" lineWrap>
         {`import json
+import ssl
 import urllib.parse
 import urllib.request
 
@@ -155,12 +160,18 @@ url = (
     f"https://{host}/servicesNS/nobody/${APP_NAME}/storage/collections/data/${COLLECTION}"
     + "?" + urllib.parse.urlencode({
         "query": json.dumps({"cloud_compatible": True}),
-        "fields": "title,appid,latest_version",
-        "sort": "latest_version:-1",
+        "fields": "title,appid,latest_version,release_date",
+        "sort": "release_date:-1",
     })
 )
+# Like curl -k: splunkd's management port uses a self-signed certificate by default.
+# To verify instead, use ssl.create_default_context(cafile="<your Splunk CA .pem>").
+ctx = ssl.create_default_context()
+ctx.check_hostname = False
+ctx.verify_mode = ssl.CERT_NONE
+
 req = urllib.request.Request(url, headers={"Authorization": "Bearer <token>"})
-with urllib.request.urlopen(req) as resp:  # nosec - add cert verification for production use
+with urllib.request.urlopen(req, context=ctx) as resp:
     print(json.load(resp))`}
       </SimpleCode>
 
