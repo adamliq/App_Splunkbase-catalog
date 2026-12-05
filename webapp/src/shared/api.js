@@ -5,7 +5,8 @@ import { app as currentApp } from '@splunk/splunk-utils/config';
 export const APP_NAME = currentApp || 'splunkbase_version_catalog';
 
 const KV_BATCH = 500; // matches the modular input's own batch_save chunk size
-const SETTINGS_COLLECTION = 'splunkbase_catalog_settings';
+export const CATALOGUE_COLLECTION = 'splunkbase_catalog';
+export const SETTINGS_COLLECTION = 'splunkbase_catalog_settings';
 const SETTINGS_KEY = 'settings';
 
 function withQuery(url, params) {
@@ -14,13 +15,32 @@ function withQuery(url, params) {
 }
 
 export function fetchCatalogue() {
-  const url = createRESTURL('storage/collections/data/splunkbase_catalog', { app: APP_NAME, owner: 'nobody' }, {});
+  const url = createRESTURL(`storage/collections/data/${CATALOGUE_COLLECTION}`, { app: APP_NAME, owner: 'nobody' }, {});
   return fetch(url, getDefaultFetchInit()).then(handleResponse(200));
 }
 
-export async function importCatalogueRecords(records) {
+// Turns a rejected fetch (a Response, per handleResponse) or an Error into readable text,
+// preferring the message splunkd puts in the response body over the bare status line.
+export async function describeError(err) {
+  if (err instanceof Response) {
+    let detail = '';
+    try {
+      const body = await err.clone().json();
+      detail = ((body && body.messages) || []).map((m) => m.text).join(' ');
+    } catch (e) {
+      // not JSON - fall back to the status line
+    }
+    return detail || `HTTP ${err.status} ${err.statusText}`.trim();
+  }
+  if (err && err.message) return err.message;
+  return String(err);
+}
+
+// Saves sequentially so a failure leaves a clean prefix saved; the thrown error carries
+// `saved` so the caller can say how far it got. Re-importing the same file is safe (upsert).
+export async function importCatalogueRecords(records, onProgress) {
   const url = createRESTURL(
-    'storage/collections/data/splunkbase_catalog/batch_save',
+    `storage/collections/data/${CATALOGUE_COLLECTION}/batch_save`,
     { app: APP_NAME, owner: 'nobody' },
     {}
   );
@@ -32,11 +52,33 @@ export async function importCatalogueRecords(records) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(chunk),
     });
-    // eslint-disable-next-line no-await-in-loop
-    await fetch(url, init).then(handleResponse(200));
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      await fetch(url, init).then(handleResponse(200));
+    } catch (err) {
+      err.saved = saved; // eslint-disable-line no-param-reassign
+      throw err;
+    }
     saved += chunk.length;
+    if (onProgress) onProgress(saved, records.length);
   }
   return saved;
+}
+
+// Resolves true/false from the collection's ACL; resolves true if the ACL can't be read, so the
+// UI stays usable and splunkd's own error explains any refusal.
+export function fetchCanWrite(collection) {
+  const url = withQuery(
+    createRESTURL(`storage/collections/config/${collection}`, { app: APP_NAME, owner: 'nobody' }, {}),
+    { output_mode: 'json' }
+  );
+  return fetch(url, getDefaultFetchInit())
+    .then(handleResponse(200))
+    .then((data) => {
+      const acl = data && data.entry && data.entry[0] && data.entry[0].acl;
+      return !acl || acl.can_write !== false;
+    })
+    .catch(() => true);
 }
 
 export function fetchMode() {

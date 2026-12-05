@@ -13,19 +13,18 @@ import {
   importCatalogueRecords,
   fetchMode,
   saveMode,
+  describeError,
+  fetchCanWrite,
+  CATALOGUE_COLLECTION,
+  SETTINGS_COLLECTION,
   APP_NAME,
 } from '../shared/api';
+import { toExportRecords, serializeRecords, parseCatalogueFile, MAX_IMPORT_BYTES } from '../shared/catalogueFile';
 import { truthy, formatEpoch, compare } from '../shared/util';
 import { Tile, TileValue, FilterField } from '../shared/styled';
 
-function describeError(err) {
-  if (err instanceof Response) return `HTTP ${err.status} ${err.statusText}`.trim();
-  if (err && err.message) return err.message;
-  return String(err);
-}
-
-function downloadJSON(filename, data) {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+function downloadText(filename, text) {
+  const blob = new Blob([text], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -57,9 +56,11 @@ export default function App() {
   const [loadError, setLoadError] = useState(null);
   const [sortKey, setSortKey] = useState('stanza');
   const [sortDir, setSortDir] = useState('asc');
-  const [importStatus, setImportStatus] = useState(null); // null | 'success' | 'error'
-  const [importMessage, setImportMessage] = useState('');
+  const [transfer, setTransfer] = useState(null); // null | { type: Message type, text }
+  const [busy, setBusy] = useState(false);
+  const [modeError, setModeError] = useState(null);
   const [mode, setMode] = useState(null); // null (loading) | 'online' | 'offline'
+  const [canWrite, setCanWrite] = useState({ catalogue: true, settings: true });
   const fileInputRef = useRef(null);
 
   useEffect(() => {
@@ -75,21 +76,42 @@ export default function App() {
         setCatalogueDocs([]);
         setMode('online');
       });
+    Promise.all([fetchCanWrite(CATALOGUE_COLLECTION), fetchCanWrite(SETTINGS_COLLECTION)]).then(
+      ([catalogue, settings]) => setCanWrite({ catalogue, settings })
+    );
   }, []);
 
   const handleModeChange = (e, { value }) => {
     const previous = mode;
+    setModeError(null);
     setMode(value); // optimistic; revert below on failure
-    saveMode(value).catch(() => {
+    saveMode(value).catch(async (err) => {
       setMode(previous);
-      setImportStatus('error');
-      setImportMessage('Could not save the instance mode. Check that you have permission to write to this app.');
+      setModeError(`Could not save the instance mode: ${await describeError(err)}`);
     });
   };
 
-  const handleExport = () => {
-    const today = new Date().toISOString().slice(0, 10);
-    downloadJSON(`splunkbase_catalog_export_${today}.json`, catalogueDocs || []);
+  // Always re-reads the collection, so the file reflects any run of the input since page load.
+  const handleExport = async () => {
+    setBusy(true);
+    setTransfer({ type: 'info', text: 'Exporting...' });
+    try {
+      const docs = (await fetchCatalogue()) || [];
+      setCatalogueDocs(docs);
+      if (docs.length === 0) {
+        setTransfer({ type: 'warning', text: 'The catalogue is empty, so there is nothing to export.' });
+        return;
+      }
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`;
+      downloadText(`splunkbase_catalog_export_${stamp}.json`, serializeRecords(toExportRecords(docs)));
+      setTransfer({ type: 'success', text: `Exported ${docs.length} record(s).` });
+    } catch (err) {
+      setTransfer({ type: 'error', text: `Export failed: ${await describeError(err)}` });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleImportClick = () => {
@@ -101,43 +123,59 @@ export default function App() {
     e.target.value = ''; // allow re-selecting the same file next time
     if (!file) return;
 
-    let records;
-    try {
-      const text = await file.text();
-      records = JSON.parse(text);
-      if (!Array.isArray(records)) throw new Error('Expected a JSON array of catalogue records.');
-    } catch (err) {
-      setImportStatus('error');
-      setImportMessage(`Could not read "${file.name}": ${err.message}`);
+    if (file.size > MAX_IMPORT_BYTES) {
+      setTransfer({
+        type: 'error',
+        text: `Could not import "${file.name}": at ${Math.round(file.size / 1048576)} MB it is far larger than any catalogue export - check that you picked the right file.`,
+      });
       return;
     }
 
-    const missingKey = records.find((r) => !r || typeof r._key !== 'string');
-    if (missingKey) {
-      setImportStatus('error');
-      setImportMessage('Every record must have a string "_key" field (the Splunkbase numeric app id).');
+    let parsed;
+    try {
+      parsed = parseCatalogueFile(await file.text());
+    } catch (err) {
+      setTransfer({ type: 'error', text: `Could not import "${file.name}": ${err.message}` });
       return;
     }
+    const { records, duplicates } = parsed;
+    const dupNote = duplicates ? ` (${duplicates} duplicate _key entries in the file are merged; the last one wins)` : '';
 
     if (
       // eslint-disable-next-line no-alert
       !window.confirm(
-        `Import ${records.length} record(s) from "${file.name}"? Records are upserted by _key - matching ` +
-          'apps already in the catalogue are overwritten, and apps not in this file are left untouched.'
+        `Import ${records.length} record(s) from "${file.name}"${dupNote}? Records are upserted by _key - ` +
+          'matching apps already in the catalogue are overwritten, and apps not in this file are left untouched.'
       )
     ) {
       return;
     }
 
+    setBusy(true);
+    setTransfer({ type: 'info', text: `Importing 0 of ${records.length} record(s)...` });
     try {
-      const saved = await importCatalogueRecords(records);
-      const docs = await fetchCatalogue();
-      setCatalogueDocs(docs || []);
-      setImportStatus('success');
-      setImportMessage(`Imported ${saved} record(s) from "${file.name}".`);
+      await importCatalogueRecords(records, (done, total) =>
+        setTransfer({ type: 'info', text: `Importing ${done} of ${total} record(s)...` })
+      );
     } catch (err) {
-      setImportStatus('error');
-      setImportMessage(`Import failed: ${describeError(err)}`);
+      const partial = err.saved
+        ? ` ${err.saved} of ${records.length} record(s) were saved before the failure; importing the same file ` +
+          'again is safe and will finish the rest.'
+        : ' Nothing was saved.';
+      const reason = (await describeError(err)).replace(/\.+$/, '');
+      setTransfer({ type: 'error', text: `Import failed: ${reason}.${partial}` });
+      setBusy(false);
+      return;
+    }
+
+    const done = `Imported ${records.length} record(s) from "${file.name}"${dupNote}.`;
+    try {
+      setCatalogueDocs((await fetchCatalogue()) || []);
+      setTransfer({ type: 'success', text: done });
+    } catch (err) {
+      setTransfer({ type: 'warning', text: `${done} Reload the page to see the updated catalogue.` });
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -188,11 +226,22 @@ export default function App() {
       </P>
       <FilterField>
         <label htmlFor="ts-mode">Instance mode</label>
-        <Select inputId="ts-mode" value={mode} onChange={handleModeChange}>
+        <Select inputId="ts-mode" value={mode} onChange={handleModeChange} disabled={!canWrite.settings}>
           <Select.Option label="Online - fetches from Splunkbase" value="online" />
           <Select.Option label="Offline - imports a catalogue from an online instance" value="offline" />
         </Select>
       </FilterField>
+      {!canWrite.settings && (
+        <P>
+          Only users who can write to this app&apos;s <code>{SETTINGS_COLLECTION}</code> collection (admin and
+          sc_admin by default) can change the instance mode.
+        </P>
+      )}
+      {modeError && (
+        <Message appearance="fill" type="error">
+          {modeError}
+        </Message>
+      )}
 
       <Heading level={3} style={{ marginTop: 24 }}>
         Configure the input
@@ -294,14 +343,24 @@ export default function App() {
         as they are, and nothing is deleted. The next scheduled run of the modular input will overwrite imported
         data for any app it's configured to track.
       </P>
-      {importStatus && (
-        <Message appearance="fill" type={importStatus === 'error' ? 'error' : 'success'}>
-          {importMessage}
+      {!canWrite.catalogue && (
+        <P>
+          You can export, but importing needs write access to the <code>{CATALOGUE_COLLECTION}</code> collection
+          (admin and sc_admin by default).
+        </P>
+      )}
+      {transfer && (
+        <Message appearance="fill" type={transfer.type}>
+          {transfer.text}
         </Message>
       )}
       <P>
-        <Button label="Export catalogue (.json)" onClick={handleExport} disabled={appsCount === 0} />{' '}
-        <Button label="Import catalogue (.json)" onClick={handleImportClick} />
+        <Button label="Export catalogue (.json)" onClick={handleExport} disabled={busy || appsCount === 0} />{' '}
+        <Button
+          label="Import catalogue (.json)"
+          onClick={handleImportClick}
+          disabled={busy || !canWrite.catalogue}
+        />
         <input
           ref={fileInputRef}
           type="file"
