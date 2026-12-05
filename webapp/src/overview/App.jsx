@@ -91,7 +91,7 @@ export default function App() {
       if (cloudFilter !== '*' && r.cloud !== cloudFilter) return false;
       if (versionFilter !== '*' && !r.versionList.includes(versionFilter)) return false;
       if (searchNeedle) {
-        const haystack = `${r.title} ${r.appid}`.toLowerCase();
+        const haystack = `${r.title} ${r.appid} ${r.appUid}`.toLowerCase();
         if (!haystack.includes(searchNeedle)) return false;
       }
       return true;
@@ -138,7 +138,20 @@ export default function App() {
         </Message>
       )}
 
-      {totalCount === 0 && !loadError ? (
+      {totalCount === 0 && !loadError && mode === 'offline' ? (
+        <Message appearance="fill" type="info">
+          <P>
+            The catalogue is empty. This instance is set to <strong>Offline</strong>, so it gets its catalogue by
+            importing a file exported from an Online instance: use <strong>Import catalogue</strong> on the{' '}
+            <strong>Setup &amp; Troubleshoot</strong> page.
+          </P>
+          <Button
+            appearance="primary"
+            label="Go to Setup & Troubleshoot"
+            to={createURL(`app/${APP_NAME}/splunkbase_catalog_troubleshoot`)}
+          />
+        </Message>
+      ) : totalCount === 0 && !loadError ? (
         <Message appearance="fill" type="info">
           <P>
             The catalogue is empty because the <code>splunkbase_catalog</code> modular input isn&apos;t
@@ -156,7 +169,7 @@ export default function App() {
         <>
           <FiltersRow>
             <FilterField>
-              <label htmlFor="ov-search">Search (app name or Splunkbase id)</label>
+              <label htmlFor="ov-search">Search (app name, Splunkbase id or app_uid)</label>
               <Text
                 inputId="ov-search"
                 value={search === '*' ? '' : search}
