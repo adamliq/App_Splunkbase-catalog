@@ -1,6 +1,6 @@
 import { createRESTURL } from '@splunk/splunk-utils/url';
 import { getDefaultFetchInit, createFetchInit, handleResponse } from '@splunk/splunk-utils/fetch';
-import { app as currentApp } from '@splunk/splunk-utils/config';
+import { app as currentApp, username } from '@splunk/splunk-utils/config';
 
 export const APP_NAME = currentApp || 'splunkbase_version_catalog';
 
@@ -89,8 +89,9 @@ export function fetchServerName() {
     .then((data) => (data && data.entry && data.entry[0] && data.entry[0].content.serverName) || '');
 }
 
-// Outcome of the modular input's last folder import (see bin/splunkbase_catalog.py), or null.
-export function fetchFolderStatus() {
+// Every document in the settings collection, keyed by _key: the instance mode, plus the
+// modular input's folder_import / folder_export results and any pending export_request.
+export function fetchSettingsDocs() {
   const url = createRESTURL(
     `storage/collections/data/${SETTINGS_COLLECTION}`,
     { app: APP_NAME, owner: 'nobody' },
@@ -98,7 +99,25 @@ export function fetchFolderStatus() {
   );
   return fetch(url, getDefaultFetchInit())
     .then(handleResponse(200))
-    .then((docs) => (docs || []).find((d) => d._key === 'folder_import') || null);
+    .then((docs) => Object.fromEntries((docs || []).map((d) => [d._key, d])));
+}
+
+// Asks the running modular input to write an export to the server's export folder; it
+// picks the request up on its next poll (about a minute) and then deletes it.
+export function requestFolderExport() {
+  const url = createRESTURL(
+    `storage/collections/data/${SETTINGS_COLLECTION}/batch_save`,
+    { app: APP_NAME, owner: 'nobody' },
+    {}
+  );
+  const init = createFetchInit({
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify([
+      { _key: 'export_request', requested_at: Math.floor(Date.now() / 1000), requested_by: username || '' },
+    ]),
+  });
+  return fetch(url, init).then(handleResponse(200));
 }
 
 export function fetchMode() {

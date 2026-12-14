@@ -97,7 +97,11 @@ const FAQS = [
         never deletes anything already in the destination catalogue. Each exported record carries the exporting
         instance&apos;s server name, which the destination shows on its Overview and Setup &amp; Troubleshoot pages
         so you can tell where its catalogue came from. Exporting only needs read access; importing
-        needs write access to the catalogue collection (admin and sc_admin by default).
+        needs write access to the catalogue collection (admin and sc_admin by default). To do this without a
+        browser, turn on <strong>Export to folder</strong> on the source search head&apos;s input, which writes
+        the catalogue to <code>$SPLUNK_HOME/etc/apps/{APP_NAME}/export/</code> after each collection run (or
+        at a fixed daily time), and copy <code>splunkbase_catalog_export_latest.json</code> from there into
+        the other search head&apos;s <code>import/</code> folder.
       </>
     ),
   },
