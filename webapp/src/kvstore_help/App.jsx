@@ -190,9 +190,9 @@ with urllib.request.urlopen(req, context=ctx) as resp:
         Other collections in this app
       </Heading>
       <Paragraph>
-        <code>splunkbase_catalog_settings</code> holds a single document (the Setup &amp; Troubleshoot page&apos;s
-        Online/Offline instance mode) and isn&apos;t meant to be queried externally - it&apos;s internal UI
-        state, not catalogue data.
+        <code>splunkbase_catalog_settings</code> holds two small documents - the Setup &amp; Troubleshoot
+        page&apos;s Online/Offline instance mode, and the outcome of the last folder import - and isn&apos;t
+        meant to be queried externally: it&apos;s internal state, not catalogue data.
       </Paragraph>
     </div>
   );

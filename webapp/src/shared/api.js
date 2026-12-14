@@ -89,6 +89,18 @@ export function fetchServerName() {
     .then((data) => (data && data.entry && data.entry[0] && data.entry[0].content.serverName) || '');
 }
 
+// Outcome of the modular input's last folder import (see bin/splunkbase_catalog.py), or null.
+export function fetchFolderStatus() {
+  const url = createRESTURL(
+    `storage/collections/data/${SETTINGS_COLLECTION}`,
+    { app: APP_NAME, owner: 'nobody' },
+    {}
+  );
+  return fetch(url, getDefaultFetchInit())
+    .then(handleResponse(200))
+    .then((docs) => (docs || []).find((d) => d._key === 'folder_import') || null);
+}
+
 export function fetchMode() {
   const url = createRESTURL(
     `storage/collections/data/${SETTINGS_COLLECTION}`,

@@ -80,8 +80,11 @@ const FAQS = [
       <>
         The modular input itself needs to reach <code>splunkbase.splunk.com</code> to collect anything, so it
         won&apos;t work in a fully air-gapped environment. Set that search head&apos;s <strong>Instance mode</strong>{' '}
-        to Offline (on Setup &amp; Troubleshoot) and periodically import a catalogue exported from a search head
-        that does have internet access, instead of enabling the input there.
+        to Offline (on Setup &amp; Troubleshoot) and periodically bring over a catalogue exported from a search
+        head that does have internet access: either import the file in your browser, or copy it into that search
+        head&apos;s <code>$SPLUNK_HOME/etc/apps/{APP_NAME}/import/</code> folder and enable a{' '}
+        <code>splunkbase_catalog</code> input with <strong>Import from folder</strong> turned on, which picks up
+        each new file within about a minute.
       </>
     ),
   },
