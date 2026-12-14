@@ -16,6 +16,8 @@ import {
   describeError,
   fetchCanWrite,
   fetchServerName,
+  fetchSettingsDocs,
+  requestFolderExport,
   CATALOGUE_COLLECTION,
   SETTINGS_COLLECTION,
   APP_NAME,
@@ -48,10 +50,13 @@ function buildStanzaRows(entries) {
     return {
       key: entry.name,
       stanza: entry.name,
-      runAt: c.run_at || '03:15',
+      runAt: truthy(c.import_from_folder) ? '-' : c.run_at || '03:15', // not used when importing from a folder
       appIds: c.app_ids || '',
       fetchAll: truthy(c.fetch_all) ? 'Yes' : 'No',
       maxApps: c.max_apps != null ? String(c.max_apps) : '',
+      folderImport: truthy(c.import_from_folder) ? 'Yes' : 'No',
+      folderExport: truthy(c.export_to_folder) ? (c.export_at ? `Daily at ${c.export_at}` : 'After each run') : 'No',
+      exportKeep: c.export_keep || '7',
       disabled: truthy(c.disabled) ? 'Yes' : 'No',
     };
   });
@@ -67,10 +72,15 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [modeError, setModeError] = useState(null);
   const [mode, setMode] = useState(null); // null (loading) | 'online' | 'offline'
+  const [settingsDocs, setSettingsDocs] = useState({});
+  const [exportBusy, setExportBusy] = useState(false);
   const [canWrite, setCanWrite] = useState({ catalogue: true, settings: true });
   const fileInputRef = useRef(null);
 
   useEffect(() => {
+    fetchSettingsDocs()
+      .then(setSettingsDocs)
+      .catch(() => {});
     Promise.all([fetchInputStanzas(), fetchCatalogue(), fetchMode()])
       .then(([entries, docs, instanceMode]) => {
         setStanzaEntries(entries);
@@ -197,6 +207,28 @@ export default function App() {
     }
   };
 
+  const handleRefreshFolder = async () => {
+    try {
+      const [settings, docs] = await Promise.all([fetchSettingsDocs(), fetchCatalogue()]);
+      setSettingsDocs(settings);
+      setCatalogueDocs(docs || []);
+    } catch (err) {
+      setTransfer({ type: 'error', text: `Could not refresh: ${await describeError(err)}` });
+    }
+  };
+
+  const handleExportToFolder = async () => {
+    setExportBusy(true);
+    try {
+      await requestFolderExport();
+      setSettingsDocs(await fetchSettingsDocs());
+    } catch (err) {
+      setTransfer({ type: 'error', text: `Could not request a folder export: ${await describeError(err)}` });
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
   const stanzaRows = useMemo(() => {
     if (!stanzaEntries) return [];
     return buildStanzaRows(stanzaEntries);
@@ -227,6 +259,22 @@ export default function App() {
     null
   );
   const catalogueSources = sourceInstances(catalogueDocs);
+  const folderStatus = settingsDocs.folder_import || null;
+  const exportStatus = settingsDocs.folder_export || null;
+  const exportRequest = settingsDocs.export_request || null;
+  const importFolder =
+    (folderStatus && folderStatus.folder) || `$SPLUNK_HOME/etc/apps/${APP_NAME}/import/`;
+  const exportFolder =
+    (exportStatus && exportStatus.folder) || `$SPLUNK_HOME/etc/apps/${APP_NAME}/export/`;
+  const enabledRows = stanzaRows.filter((r) => r.disabled === 'No');
+  const watchingStanzas = enabledRows.filter((r) => r.folderImport === 'Yes').map((r) => r.stanza);
+  const exportingRows = enabledRows.filter((r) => r.folderExport !== 'No');
+  const showImportSection = mode === 'offline' || stanzaRows.some((r) => r.folderImport === 'Yes');
+  const showExportSection = mode === 'online' || stanzaRows.some((r) => r.folderExport !== 'No');
+  const exportSchedule = (r) =>
+    `input ${r.stanza} exports ${
+      r.folderExport === 'After each run' ? `after each collection run (run_at ${r.runAt})` : r.folderExport.toLowerCase()
+    }, keeping ${r.exportKeep} dated file(s)`;
   const freshnessSummary =
     `${appsCount} apps, last refreshed ${formatEpoch(lastRefreshed)}` +
     (catalogueSources.length ? `, from ${catalogueSources.join(', ')}` : '');
@@ -270,10 +318,10 @@ export default function App() {
       {mode === 'offline' ? (
         <P>
           This instance is set to <strong>Offline</strong>. It won&apos;t be able to reach{' '}
-          <code>splunkbase.splunk.com</code> directly, so enabling the <code>splunkbase_catalog</code> modular
-          input here won&apos;t collect anything. Instead, periodically export the catalogue from an{' '}
-          <strong>Online</strong> instance (Export / import catalogue, below) and import that file here to keep
-          this instance&apos;s catalogue up to date.
+          <code>splunkbase.splunk.com</code> directly, so don&apos;t configure the input to fetch from Splunkbase
+          here. Instead, periodically export the catalogue from an <strong>Online</strong> instance and bring the
+          file here, either by importing it in your browser (Export / import catalogue, below) or by copying it
+          into this server&apos;s import folder (Import from this server&apos;s folder, below).
         </P>
       ) : (
         <>
@@ -294,6 +342,10 @@ export default function App() {
             The input is a single persistent process: enabling it does not collect immediately, it collects at
             the next <code>run_at</code>. To test sooner, temporarily set <code>run_at</code> to a couple of
             minutes from now.
+          </P>
+          <P>
+            To feed an Offline instance automatically, also turn on <strong>Export to folder</strong> on the input
+            (Export to this server&apos;s folder, below).
           </P>
         </>
       )}
@@ -323,6 +375,20 @@ export default function App() {
             Max apps
           </Table.HeadCell>
           <Table.HeadCell
+            sortKey="folderImport"
+            sortDir={sortKey === 'folderImport' ? sortDir : 'none'}
+            onSort={handleSort}
+          >
+            Folder import
+          </Table.HeadCell>
+          <Table.HeadCell
+            sortKey="folderExport"
+            sortDir={sortKey === 'folderExport' ? sortDir : 'none'}
+            onSort={handleSort}
+          >
+            Folder export
+          </Table.HeadCell>
+          <Table.HeadCell
             sortKey="disabled"
             sortDir={sortKey === 'disabled' ? sortDir : 'none'}
             onSort={handleSort}
@@ -338,6 +404,8 @@ export default function App() {
               <Table.Cell>{r.appIds}</Table.Cell>
               <Table.Cell>{r.fetchAll}</Table.Cell>
               <Table.Cell>{r.maxApps}</Table.Cell>
+              <Table.Cell>{r.folderImport}</Table.Cell>
+              <Table.Cell>{r.folderExport}</Table.Cell>
               <Table.Cell>{r.disabled}</Table.Cell>
             </Table.Row>
           ))}
@@ -390,6 +458,135 @@ export default function App() {
           onChange={handleFileChange}
         />
       </P>
+
+      {showExportSection && (
+        <>
+          <Heading level={3} style={{ marginTop: 24 }}>
+            Export to this server&apos;s folder
+          </Heading>
+          <P>
+            For an Offline instance to import, this instance can write the catalogue to its own folder on the
+            search head, <code>{exportFolder}</code>, in the same format as the Export button: a dated{' '}
+            <code>splunkbase_catalog_export_&lt;date_time&gt;.json</code> file plus{' '}
+            <code>splunkbase_catalog_export_latest.json</code>, which always holds the newest export. Copy either
+            one into the Offline instance&apos;s <code>import/</code> folder. To export on a schedule, turn on{' '}
+            <strong>Export to folder</strong> on the <code>splunkbase_catalog</code> input that collects the
+            catalogue: by default it exports right after each successful collection run, or set{' '}
+            <strong>Export at</strong> for a fixed daily time, and <strong>Exports to keep</strong> (default 7) for
+            how many dated files to keep.
+          </P>
+          {exportingRows.length > 0 ? (
+            <Message appearance="fill" type="info">
+              Scheduled: {exportingRows.map(exportSchedule).join('; ')}.
+            </Message>
+          ) : (
+            <>
+              <Message appearance="fill" type="warning">
+                No enabled input has Export to folder turned on, so nothing is exported on a schedule. You can
+                still export now with the button below.
+              </Message>
+              <P>
+                <Button
+                  label="Open data input configuration"
+                  to={createURL(`manager/${APP_NAME}/data/inputs/splunkbase_catalog`)}
+                  openInNewContext
+                />
+              </P>
+            </>
+          )}
+          {exportStatus && exportStatus.status === 'ok' && (
+            <Message appearance="fill" type="success">
+              Last folder export, {formatEpoch(exportStatus.exported_at)} ({exportStatus.trigger}):{' '}
+              {exportStatus.records} record(s) to {exportStatus.file}, also saved as
+              splunkbase_catalog_export_latest.json.
+            </Message>
+          )}
+          {exportStatus && exportStatus.status === 'error' && (
+            <Message appearance="fill" type="error">
+              Last folder export attempt, {formatEpoch(exportStatus.checked_at)} ({exportStatus.trigger}) failed:{' '}
+              {exportStatus.message}.
+            </Message>
+          )}
+          {exportRequest && (
+            <Message appearance="fill" type={enabledRows.length ? 'info' : 'warning'}>
+              Export requested {formatEpoch(exportRequest.requested_at)}
+              {exportRequest.requested_by ? ` by ${exportRequest.requested_by}` : ''}.{' '}
+              {enabledRows.length
+                ? 'The input writes the file within about a minute; refresh to see the result.'
+                : 'No splunkbase_catalog input is enabled, so nothing will pick this request up until one is.'}
+            </Message>
+          )}
+          {!canWrite.settings && (
+            <P>
+              Requesting an export needs write access to this app&apos;s <code>{SETTINGS_COLLECTION}</code>{' '}
+              collection (admin and sc_admin by default).
+            </P>
+          )}
+          <P>
+            <Button
+              label="Export to server folder now"
+              onClick={handleExportToFolder}
+              disabled={exportBusy || !!exportRequest || appsCount === 0 || !canWrite.settings}
+            />{' '}
+            <Button label="Refresh folder export status" onClick={handleRefreshFolder} />
+          </P>
+        </>
+      )}
+
+      {showImportSection && (
+        <>
+          <Heading level={3} style={{ marginTop: 24 }}>
+            Import from this server&apos;s folder
+          </Heading>
+          <P>
+            Instead of uploading through your browser, an admin can copy an exported catalogue into this
+            app&apos;s own folder on the search head, <code>{importFolder}</code>. A{' '}
+            <code>splunkbase_catalog</code> input with <strong>Import from folder</strong> turned on watches that
+            folder and imports the most recently modified <code>.json</code> file within about a minute. It never
+            contacts Splunkbase. Copying in a newer export later imports that one; the same file is never imported
+            twice, and files are only read, never moved or deleted.
+          </P>
+          {watchingStanzas.length > 0 ? (
+            <Message appearance="fill" type="info">
+              Watching the folder (input {watchingStanzas.join(', ')}).
+            </Message>
+          ) : (
+            <>
+              <Message appearance="fill" type="warning">
+                No enabled input has Import from folder turned on, so files in the folder aren&apos;t imported yet.
+                Edit or add a <code>splunkbase_catalog</code> input, turn on Import from folder, and enable it.
+              </Message>
+              <P>
+                <Button
+                  label="Open data input configuration"
+                  to={createURL(`manager/${APP_NAME}/data/inputs/splunkbase_catalog`)}
+                  openInNewContext
+                />
+              </P>
+            </>
+          )}
+          {folderStatus && folderStatus.status === 'ok' && (
+            <Message appearance="fill" type="success">
+              Last folder import, {formatEpoch(folderStatus.imported_at)}: {folderStatus.records} record(s) from{' '}
+              {folderStatus.file}
+              {folderStatus.sources && folderStatus.sources.length > 0
+                ? ` (exported from ${folderStatus.sources.join(', ')})`
+                : ''}
+              {folderStatus.duplicates ? `, ${folderStatus.duplicates} duplicate _key entries merged` : ''}.
+            </Message>
+          )}
+          {folderStatus && folderStatus.status === 'error' && (
+            <Message appearance="fill" type="error">
+              Last folder import attempt, {formatEpoch(folderStatus.checked_at)}: could not import{' '}
+              {folderStatus.file}: {folderStatus.message}. Nothing was imported; copy a corrected file into the folder
+              to try again.
+            </Message>
+          )}
+          <P>
+            <Button label="Refresh folder import status" onClick={handleRefreshFolder} />
+          </P>
+        </>
+      )}
     </div>
   );
 }

@@ -154,7 +154,8 @@ export default function App() {
           <P>
             The catalogue is empty. This instance is set to <strong>Offline</strong>, so it gets its catalogue by
             importing a file exported from an Online instance: use <strong>Import catalogue</strong> on the{' '}
-            <strong>Setup &amp; Troubleshoot</strong> page.
+            <strong>Setup &amp; Troubleshoot</strong> page, or copy the file into this server&apos;s import folder
+            (<code>$SPLUNK_HOME/etc/apps/{APP_NAME}/import/</code>) with a folder-import input enabled.
           </P>
           <Button
             appearance="primary"
